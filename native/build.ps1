@@ -73,24 +73,54 @@ if ($UsePrebuilt) {
         '-C','link-arg=/Brepro', "--remap-path-prefix=$repository=/source",
         "--remap-path-prefix=$cargoRoot=/cargo") -join [char]31
     $armHost = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -eq 'Arm64'
+    $hostArch = if ($armHost) { 'arm64' } else { 'x64' }
     $originalLib = $env:LIB
     $originalLinker = $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER
+    $crossBuilds = [Collections.Generic.List[object]]::new()
     Push-Location $PSScriptRoot
     try {
-        foreach ($arch in $targets.Keys) {
-            $target = $targets[$arch]
+        # Fetch a missing pinned toolchain once, before several builds ask for it together.
+        & $cargo --version
+        if ($LASTEXITCODE -ne 0) { throw 'The pinned Rust toolchain is unavailable' }
+        # Cargo locks a target folder while it builds. Give each cross build its own, so all
+        # three run side by side.
+        foreach ($arch in @($targets.Keys) -ne $hostArch) {
             if ($arch -eq 'arm64' -and -not $originalLinker) { Set-Arm64BuildEnvironment }
-            & $cargo build --release --locked --target $target
-            if ($LASTEXITCODE -ne 0) { throw "Rust build failed for $target" }
-            $resources["native.$arch.dll.gz"] = Join-Path $targetDir "$target\release\hotspot_core.dll"
+            $folder = Join-Path $targetDir "cross\$arch"
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            $env:CARGO_TARGET_DIR = $folder
+            $log = Join-Path $folder 'cargo.log'
+            $process = Start-Process -FilePath $cargo -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru `
+                -ArgumentList 'build', '--release', '--locked', '--target', $targets[$arch] `
+                -RedirectStandardError $log
+            $null = $process.Handle # Without this, Windows PowerShell loses the exit code.
+            $crossBuilds.Add([pscustomobject]@{ Arch = $arch; Folder = $folder; Log = $log; Process = $process })
+            $env:LIB = $originalLib
         }
+        $env:CARGO_TARGET_DIR = $targetDir
+        if ($armHost -and -not $originalLinker) { Set-Arm64BuildEnvironment }
+        $target = $targets[$hostArch]
         if ($Test) {
-            if (-not $armHost) { $env:LIB = $originalLib }
-            $testTarget = if ($armHost) { $targets.arm64 } else { $targets.x64 }
-            & $cargo test --release --locked --target $testTarget
+            # Tests first: they build the DLL alongside the test program, so the build below is a no-op.
+            & $cargo test --release --locked --target $target
             if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed' }
         }
+        & $cargo build --release --locked --target $target
+        if ($LASTEXITCODE -ne 0) { throw "Rust build failed for $target" }
+        foreach ($build in $crossBuilds) {
+            $build.Process.WaitForExit()
+            $target = $targets[$build.Arch]
+            Get-Content -LiteralPath $build.Log
+            if ($build.Process.ExitCode -ne 0) { throw "Rust build failed for $target" }
+            $release = Join-Path $targetDir "$target\release"
+            New-Item -ItemType Directory -Path $release -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $build.Folder "$target\release\hotspot_core.dll") -Destination $release -Force
+        }
+        foreach ($arch in $targets.Keys) {
+            $resources["native.$arch.dll.gz"] = Join-Path $targetDir "$($targets[$arch])\release\hotspot_core.dll"
+        }
     } finally {
+        foreach ($build in $crossBuilds) { $build.Process.WaitForExit() }
         $env:LIB = $originalLib
         $env:CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER = $originalLinker
         Pop-Location
