@@ -75,14 +75,15 @@ readonly struct LayoutBatch : IDisposable
 sealed class SizeMemo
 {
     internal readonly Dictionary<Size, Size> Sizes = new Dictionary<Size, Size>();
-    (string, Font, Padding, Size, Size, FlatStyle, bool) measured;
+    (string, Font, Padding, Size, Size, FlatStyle, bool, bool) measured;
 
     public Size Get(Control control, FlatStyle style, bool mnemonic, Size proposed,
         Func<Size, Size> measure)
     {
-        // Everything the app changes that the answer depends on.
+        // Everything that changes while the app runs and that the answer depends on. High
+        // contrast is a Windows theme of its own, and a check box's square comes from the theme.
         var now = (control.Text, control.Font, control.Padding, control.MinimumSize,
-            control.MaximumSize, style, mnemonic);
+            control.MaximumSize, style, mnemonic, Theme.HighContrast);
         // A window being resized proposes ever more sizes; they aren't all kept.
         if (Sizes.Count >= 32 || !now.Equals(measured))
         {
@@ -116,6 +117,13 @@ sealed class TextCheckBox : CheckBox
 
     public override Size GetPreferredSize(Size proposedSize) =>
         Memo.Get(this, FlatStyle, UseMnemonic, proposedSize, base.GetPreferredSize);
+}
+
+// WinForms reads a control's caption from Windows each time it asks for its size, unless the
+// control keeps a copy. Tables have none, and are asked the most.
+class Table : TableLayoutPanel
+{
+    public Table() { SetStyle(ControlStyles.CacheText, true); }
 }
 
 // Content determines row heights; the window determines the available width. Spacing
@@ -292,7 +300,7 @@ static class UiLayout
 
     public static TableLayoutPanel Column(bool card = false)
     {
-        TableLayoutPanel table = card ? new Card() : new TableLayoutPanel();
+        TableLayoutPanel table = card ? new Card() : new Table();
         table.AutoSize = true;
         table.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         table.Dock = DockStyle.Top;

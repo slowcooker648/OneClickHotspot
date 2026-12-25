@@ -146,7 +146,7 @@ static class Artwork
     }
 }
 
-sealed class Card : TableLayoutPanel
+sealed class Card : Table
 {
     public Card()
     {
