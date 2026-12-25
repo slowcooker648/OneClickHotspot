@@ -27,15 +27,15 @@ using NetworkInformation = Windows.Networking.Connectivity.NetworkInformation;
 
 sealed class HotspotForm : DpiForm
 {
-    readonly Label status = new Label(), message = new Label(), posture = new Label();
+    readonly Label status = new TextLabel(), message = new TextLabel(), posture = new TextLabel();
     readonly Label count = UiLayout.Heading("Connected devices", Artwork.Devices);
-    readonly Label startupNote = new Label(), keepNote = new Label(), scan = new Label();
-    readonly Label notifyJoinNote = new Label();
+    readonly Label startupNote = new TextLabel(), keepNote = new TextLabel(), scan = new TextLabel();
+    readonly Label notifyJoinNote = new TextLabel();
     readonly Button toggle = new ActionButton(Artwork.Power, true);
     readonly Button save = new ActionButton(Artwork.Save), diagnose = new ActionButton(Artwork.Diagnose);
     readonly Button reveal = new ActionButton(), copyPassword = new ActionButton();
     readonly Button generate = new ActionButton();
-    readonly Label validationNote = new Label(), removeNote = new Label();
+    readonly Label validationNote = new TextLabel(), removeNote = new TextLabel();
     readonly Timer clipboardTimer = new Timer { Interval = ClipboardMs };
     PrivateClipboard clipboard = new PrivateClipboard(new WindowsClipboard());
     // The clipboard's number while it holds the copied password, otherwise 0.
@@ -52,7 +52,8 @@ sealed class HotspotForm : DpiForm
     readonly SecretTextBox password = new SecretTextBox();
     readonly ComboBox band = new ChoiceBox(), security = new ChoiceBox(), source = new ChoiceBox();
     readonly ChoiceBox autoOff = new ChoiceBox();
-    readonly CheckBox keep = new CheckBox(), startup = new CheckBox(), notifyJoin = new CheckBox();
+    readonly CheckBox keep = new TextCheckBox(), startup = new TextCheckBox();
+    readonly CheckBox notifyJoin = new TextCheckBox();
     // This session's devices, by MAC address, while the hotspot is on: every one seen and
     // those that joined since the alert started watching. Never logged or shown in alerts.
     readonly HashSet<string> seenClientMacs = new HashSet<string>(StringComparer.Ordinal);
@@ -302,7 +303,10 @@ sealed class HotspotForm : DpiForm
         join.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         join.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         join.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var title = new Label { Font = UiLayout.Subtitle, TextAlign = ContentAlignment.MiddleCenter };
+        var title = new TextLabel
+        {
+            Font = UiLayout.Subtitle, TextAlign = ContentAlignment.MiddleCenter
+        };
         UiLayout.Text(title, "Scan to join");
         join.Controls.Add(title);
         qr.Size = new Size(204, 204);
@@ -2466,7 +2470,7 @@ sealed class DiagnoseForm : DpiForm
     {
         int indent = Font.Height * 3 / 2;
         int side = list.Inset;
-        var heading = new Label
+        var heading = new TextLabel
         {
             AutoSize = true,
             UseMnemonic = false,
@@ -2489,7 +2493,7 @@ sealed class DiagnoseForm : DpiForm
                 check.Problem ? "Still needs attention." : "Could not verify the change.");
             text += Environment.NewLine + applied.FixLabel + " - " + result;
         }
-        list.Controls.Add(new Label
+        list.Controls.Add(new TextLabel
         {
             AutoSize = true,
             UseMnemonic = false,
@@ -2635,7 +2639,7 @@ sealed class DiagnoseForm : DpiForm
             ScrollBars = ScrollBars.Vertical, AccessibleName = "Repairs"
         };
         detailBox.Controls.Add(details);
-        restart = new CheckBox
+        restart = new TextCheckBox
         {
             AutoSize = true, Margin = new Padding(0, 12, 0, 12), Dock = DockStyle.Fill,
             Text = "&Restart the PC if the test fails. Save your work first."

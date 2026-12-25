@@ -70,6 +70,54 @@ readonly struct LayoutBatch : IDisposable
     }
 }
 
+// How big a control would like to be, remembered. Nested, autosized tables ask many times in
+// one layout, and WinForms measures the control's text afresh each time.
+sealed class SizeMemo
+{
+    internal readonly Dictionary<Size, Size> Sizes = new Dictionary<Size, Size>();
+    (string, Font, Padding, Size, Size, FlatStyle, bool) measured;
+
+    public Size Get(Control control, FlatStyle style, bool mnemonic, Size proposed,
+        Func<Size, Size> measure)
+    {
+        // Everything the app changes that the answer depends on.
+        var now = (control.Text, control.Font, control.Padding, control.MinimumSize,
+            control.MaximumSize, style, mnemonic);
+        // A window being resized proposes ever more sizes; they aren't all kept.
+        if (Sizes.Count >= 32 || !now.Equals(measured))
+        {
+            Sizes.Clear();
+            measured = now;
+        }
+        if (!Sizes.TryGetValue(proposed, out var size))
+        {
+            size = measure(proposed);
+            // Measuring can create the window, whose monitor can change the fonts.
+            if (now.Equals(measured)) { Sizes[proposed] = size; }
+        }
+        return size;
+    }
+}
+
+class TextLabel : Label
+{
+    internal readonly SizeMemo Memo = new SizeMemo();
+
+    // As buttons do, so comparing the text doesn't ask Windows for it.
+    public TextLabel() { SetStyle(ControlStyles.CacheText, true); }
+
+    public override Size GetPreferredSize(Size proposedSize) =>
+        Memo.Get(this, FlatStyle, UseMnemonic, proposedSize, base.GetPreferredSize);
+}
+
+sealed class TextCheckBox : CheckBox
+{
+    internal readonly SizeMemo Memo = new SizeMemo();
+
+    public override Size GetPreferredSize(Size proposedSize) =>
+        Memo.Get(this, FlatStyle, UseMnemonic, proposedSize, base.GetPreferredSize);
+}
+
 // Content determines row heights; the window determines the available width. Spacing
 // is on a 4 px grid.
 static class UiLayout
@@ -276,7 +324,7 @@ static class UiLayout
     public static TableLayoutPanel Field(string caption, Control input)
     {
         var field = Column();
-        var label = new Label();
+        var label = new TextLabel();
         Text(label, caption);
         label.Font = Strong;
         label.Margin = new Padding(0, 0, 0, 3);
@@ -336,7 +384,7 @@ static class UiLayout
 
 // A heading's glyph sits in its left padding, which follows the font, so the glyph keeps
 // clear of the text at every DPI. Set again after scaling, which would compound it.
-sealed class HeadingLabel : Label
+sealed class HeadingLabel : TextLabel
 {
     protected override void OnFontChanged(EventArgs e)
     {

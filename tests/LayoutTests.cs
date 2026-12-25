@@ -142,9 +142,32 @@ public class LayoutTests
     static bool Listed(Control control) => (bool)typeof(Control).GetMethod("GetState",
         BindingFlags.NonPublic | BindingFlags.Instance).Invoke(control, new object[] { 2 });
 
+    // A remembered size must be the one that measuring afresh gives. The other checks ask the
+    // controls, as layout does, so they would be wrong together with it.
+    static void VerifyRememberedSizes(Form form)
+    {
+        foreach (var control in All(form))
+        {
+            var memo = control is TextLabel label ? label.Memo :
+                control is TextCheckBox box ? box.Memo :
+                control is ActionButton button ? button.Memo : null;
+            if (memo == null) { continue; }
+            // Asking drops what was remembered before the control last changed.
+            control.GetPreferredSize(Size.Empty);
+            var sizes = memo.Sizes.ToArray();
+            memo.Sizes.Clear();
+            foreach (var remembered in sizes)
+            {
+                Assert.Equal(control.Text + remembered.Value,
+                    control.Text + control.GetPreferredSize(remembered.Key));
+            }
+        }
+    }
+
     static void Verify(Form form, string name)
     {
         form.PerformLayout();
+        VerifyRememberedSizes(form);
         // Hidden parent windows do not print their children. Paint each control into
         // the client-area image at its actual layout bounds, clipping at scroll panes.
         foreach (var control in All(form))
