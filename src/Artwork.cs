@@ -146,7 +146,7 @@ static class Artwork
     }
 }
 
-sealed class Card : TableLayoutPanel
+sealed class Card : Table
 {
     public Card()
     {
@@ -172,7 +172,7 @@ sealed class Card : TableLayoutPanel
     }
 }
 
-sealed class BannerLabel : Label
+sealed class BannerLabel : TextLabel
 {
     protected override void OnPaintBackground(PaintEventArgs e)
     {
@@ -282,6 +282,7 @@ sealed class ChoiceBox : ComboBox
 // Windows draws the entire button in high contrast, and all UAC shield buttons.
 sealed class ActionButton : Button
 {
+    internal readonly SizeMemo Memo = new SizeMemo();
     readonly string glyph;
     bool hot, pressed;
     public bool Primary { get; }
@@ -295,7 +296,10 @@ sealed class ActionButton : Button
         DoubleBuffered = true;
     }
 
-    public override Size GetPreferredSize(Size proposedSize)
+    public override Size GetPreferredSize(Size proposedSize) =>
+        Memo.Get(this, FlatStyle, UseMnemonic, proposedSize, Measure);
+
+    Size Measure(Size proposedSize)
     {
         var size = base.GetPreferredSize(proposedSize);
         if (FlatStyle == FlatStyle.System) { return size; }
