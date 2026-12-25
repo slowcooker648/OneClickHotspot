@@ -31,6 +31,17 @@ function Start-Beside([string]$Name, [string]$Program, [string]$Arguments) {
     [pscustomobject]@{ Name = $Name; Process = $process; Log = $log }
 }
 
+# Waits, shows what each one wrote, and returns the names of those that failed.
+function Wait-Beside($Jobs) {
+    foreach ($job in $Jobs) {
+        $job.Process.WaitForExit()
+        Get-Content -LiteralPath $job.Log | Out-Host
+        # Something it started may still have the log open. That is no reason to fail.
+        Remove-Item -LiteralPath $job.Log -ErrorAction SilentlyContinue
+        if ($job.Process.ExitCode -ne 0) { $job.Name }
+    }
+}
+
 if ($Task -eq 'test') {
     # Neither needs anything from the native build, so both run beside it.
     $beside = @(
@@ -38,20 +49,18 @@ if ($Task -eq 'test') {
         Start-Beside 'Package restore' $dotnet "restore `"$PSScriptRoot\tests`""
     )
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\native\build.ps1" -Test
-    $failed = @(if ($LASTEXITCODE -ne 0) { 'Native core checks' })
-    foreach ($job in $beside) {
-        $job.Process.WaitForExit()
-        Get-Content -LiteralPath $job.Log
-        # Something it started may still have the log open. That is no reason to fail.
-        Remove-Item -LiteralPath $job.Log -ErrorAction SilentlyContinue
-        if ($job.Process.ExitCode -ne 0) { $failed += $job.Name }
-    }
+    $failed = @(if ($LASTEXITCODE -ne 0) { 'Native core checks' }) + @(Wait-Beside $beside)
     if ($failed) { throw "Failed: $($failed -join ', ')" }
+
+    & $dotnet build "$PSScriptRoot\tests" -c Release --no-restore
+    if ($LASTEXITCODE -ne 0) { throw "Test build failed with exit code $LASTEXITCODE" }
+    $tests = "$PSScriptRoot\tests\bin\Release\net48\OneClickHotspot.Tests.dll"
+    # The layout tests keep one thread busy about as long as all other tests take together.
+    $layout = Start-Beside 'Layout tests' $dotnet "test `"$tests`" --filter `"FullyQualifiedName~LayoutTests`""
     # Real hardware checks are opt-in via a separate, explicitly filtered dotnet test.
-    & $dotnet test "$PSScriptRoot\tests" -c Release --no-restore --filter 'FullyQualifiedName!~HardwareTests'
-    if ($LASTEXITCODE -ne 0) {
-        throw "Tests failed with exit code $LASTEXITCODE"
-    }
+    & $dotnet test $tests --filter 'FullyQualifiedName!~LayoutTests&FullyQualifiedName!~HardwareTests'
+    $failed = @(if ($LASTEXITCODE -ne 0) { 'Other tests' }) + @(Wait-Beside $layout)
+    if ($failed) { throw "Failed: $($failed -join ', ')" }
 }
 else {
     $arguments = @('build', "$PSScriptRoot\src", '-c', 'Release')
